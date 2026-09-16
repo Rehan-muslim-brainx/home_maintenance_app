@@ -1,0 +1,74 @@
+name: home_maintenance_app
+description: "Track home assets, maintenance schedules, warranties, and costs."
+publish_to: 'none'
+
+version: 1.0.0+2
+
+environment:
+  sdk: ^3.13.2
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  cupertino_icons: ^1.0.8
+
+  # Local persistence (Hive)
+  hive: ^2.2.3
+  hive_flutter: ^1.1.0
+
+  # Receipt image picking + durable local paths
+  image_picker: ^1.1.2
+  path_provider: ^2.1.4
+  path: ^1.9.0
+
+  # State management
+  provider: ^6.1.2
+
+  # Unique ID generation (UUID v4)
+  uuid: ^4.5.1
+
+  # Date & currency formatting
+  intl: ^0.19.0
+
+  # Local reminder notifications
+  flutter_local_notifications: ^18.0.1
+  timezone: ^0.10.0
+  flutter_timezone: ^5.0.0
+  file_picker: ^13.0.0
+  open_filex: ^4.7.0
+
+  # Open Privacy Policy and other https links in the system browser
+  url_launcher: ^6.3.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.3
+  flutter_native_splash: ^2.4.4
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/branding/
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  web:
+    generate: true
+  image_path: assets/branding/app_icon.png
+  adaptive_icon_background: "#1F6B6B"
+  adaptive_icon_foreground: assets/branding/app_icon.png
+
+flutter_native_splash:
+  color: "#1F6B6B"
+  image: assets/branding/app_icon.png
+  android_12:
+    color: "#1F6B6B"
+    image: assets/branding/app_icon.png
+  ios: true
+  web: false
