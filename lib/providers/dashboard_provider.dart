@@ -4,7 +4,9 @@ import '../core/utils/date_utils.dart';
 import '../models/asset.dart';
 import '../models/dashboard_item.dart';
 import '../models/home_health_score.dart';
+import '../models/home_task.dart';
 import '../models/home_task_status.dart';
+import '../models/repair_record.dart';
 import '../models/repair_status.dart';
 import '../models/spending_summary.dart';
 import '../services/expense_service.dart';
@@ -45,6 +47,8 @@ class DashboardProvider extends ChangeNotifier {
   List<DashboardItem> _upcomingItems = const [];
   SpendingSummary _spendingSummary = const SpendingSummary.empty();
   List<Asset> _assets = const [];
+  List<HomeTask> _tasks = const [];
+  List<RepairRecord> _repairs = const [];
   HomeHealthScore _healthScore = const HomeHealthScore.empty();
   int? _previousHealthOverall;
 
@@ -63,6 +67,12 @@ class DashboardProvider extends ChangeNotifier {
   List<DashboardItem> get upcomingItems => _upcomingItems;
   SpendingSummary get spendingSummary => _spendingSummary;
   List<Asset> get assets => _assets;
+
+  /// All home tasks from the last load (for the Home Health section).
+  List<HomeTask> get tasks => _tasks;
+
+  /// All repairs from the last load (for the Home Health section).
+  List<RepairRecord> get repairs => _repairs;
   HomeHealthScore get healthScore => _healthScore;
 
   /// True when there is nothing useful to show yet.
@@ -93,6 +103,8 @@ class DashboardProvider extends ChangeNotifier {
 
       final assetById = {for (final asset in assets) asset.id: asset};
       _assets = assets;
+      _tasks = tasks;
+      _repairs = repairs;
       _totalAssets = assets.length;
       _spendingSummary = spending;
 

@@ -9,6 +9,8 @@ import '../../services/reminder_scheduler.dart';
 import '../../widgets/common/app_card.dart';
 import '../../widgets/common/app_snack_bar.dart';
 import '../../widgets/common/section_header.dart';
+import '../plan/maintenance_plan_screen.dart';
+import '../setup/home_setup_screen.dart';
 import 'about_screen.dart';
 
 /// Settings tab — reminders permission + app preferences.
@@ -184,6 +186,48 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ),
                   isThreeLine: true,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: UiConstants.sectionGap),
+          const SectionHeader(title: 'Your home'),
+          const SizedBox(height: UiConstants.itemGap),
+          AppCard(
+            padding: EdgeInsets.zero,
+            child: Column(
+              children: [
+                ListTile(
+                  leading: Icon(Icons.home_outlined, color: colors.primary),
+                  title: const Text('Home setup'),
+                  subtitle:
+                      const Text('Your home type and the systems it has'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const HomeSetupScreen(),
+                      ),
+                    );
+                  },
+                ),
+                Divider(
+                  height: 1,
+                  color: colors.outlineVariant.withValues(alpha: 0.5),
+                ),
+                ListTile(
+                  leading:
+                      Icon(Icons.event_note_outlined, color: colors.primary),
+                  title: const Text('Maintenance plan'),
+                  subtitle: const Text('What your home needs, and when'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const MaintenancePlanScreen(),
+                      ),
+                    );
+                  },
                 ),
               ],
             ),

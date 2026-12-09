@@ -10,11 +10,24 @@ class DashboardHealthScoreCard extends StatelessWidget {
     super.key,
     required this.score,
     this.onRecommendationTap,
+    this.compact = false,
+    this.rangeLabel,
+    this.summary,
   });
 
   final HomeHealthScore score;
   final void Function(HomeHealthRecommendation recommendation)?
       onRecommendationTap;
+
+  /// Hero mode: score, [rangeLabel] and [summary] only, without the area
+  /// breakdown and recommendations. Default false keeps the full card.
+  final bool compact;
+
+  /// Plain label for the score range (e.g. "In good shape"). Optional.
+  final String? rangeLabel;
+
+  /// One-line summary built from real counts. Optional.
+  final String? summary;
 
   @override
   Widget build(BuildContext context) {
@@ -40,13 +53,33 @@ class DashboardHealthScoreCard extends StatelessWidget {
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Based on maintenance, tasks, repairs, warranties, and records.',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.onSurfaceVariant,
+                    if (rangeLabel != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        rangeLabel!,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                    ),
+                    ],
+                    if (summary != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        summary!,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                    if (!compact) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'Based on maintenance, tasks, repairs, warranties, and records.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -99,13 +132,15 @@ class DashboardHealthScoreCard extends StatelessWidget {
               ),
             ),
           ],
+          if (!compact) ...[
           const SizedBox(height: 16),
           _AreaRow(label: 'Maintenance', percent: score.maintenancePercent),
           _AreaRow(label: 'Tasks', percent: score.tasksPercent),
           _AreaRow(label: 'Repairs', percent: score.repairsPercent),
           _AreaRow(label: 'Warranty', percent: score.warrantyPercent),
           _AreaRow(label: 'Information', percent: score.informationPercent),
-          if (score.recommendations.isNotEmpty) ...[
+          ],
+          if (!compact && score.recommendations.isNotEmpty) ...[
             const SizedBox(height: UiConstants.sectionGap),
             Text(
               'Recommended next steps',

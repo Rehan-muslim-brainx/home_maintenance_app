@@ -9,6 +9,10 @@ class HiveConstants {
   static const String repairsBox = 'repair_records';
   static const String documentsBox = 'asset_documents';
 
+  /// Untyped box of simple app flags (strings, string lists, booleans).
+  /// Needs no adapter or typeId.
+  static const String appSettingsBox = 'app_settings';
+
   /// TypeAdapter IDs (must stay unique and stable across app versions).
   static const int assetTypeId = 0;
   static const int maintenanceRecordTypeId = 1;

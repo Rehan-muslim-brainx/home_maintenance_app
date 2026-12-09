@@ -27,6 +27,7 @@ class HiveDatabase {
   static Box<HomeTask>? _homeTasksBox;
   static Box<RepairRecord>? _repairsBox;
   static Box<AssetDocument>? _documentsBox;
+  static Box<dynamic>? _appSettingsBox;
 
   static bool get isInitialized => _initialized;
 
@@ -60,6 +61,12 @@ class HiveDatabase {
     return _documentsBox!;
   }
 
+  /// Simple app flags. Only primitives are stored, so no adapter is needed.
+  static Box<dynamic> get appSettingsBox {
+    _ensureInitialized();
+    return _appSettingsBox!;
+  }
+
   static Future<void> init({String? testPath}) async {
     if (_initialized) return;
 
@@ -83,6 +90,9 @@ class HiveDatabase {
       _repairsBox = await Hive.openBox<RepairRecord>(HiveConstants.repairsBox);
       _documentsBox =
           await Hive.openBox<AssetDocument>(HiveConstants.documentsBox);
+      _appSettingsBox = await Hive.openBox<dynamic>(
+        HiveConstants.appSettingsBox,
+      );
 
       _initialized = true;
     } catch (error, stackTrace) {
@@ -104,6 +114,7 @@ class HiveDatabase {
       if (_homeTasksBox?.isOpen ?? false) await _homeTasksBox!.close();
       if (_repairsBox?.isOpen ?? false) await _repairsBox!.close();
       if (_documentsBox?.isOpen ?? false) await _documentsBox!.close();
+      if (_appSettingsBox?.isOpen ?? false) await _appSettingsBox!.close();
     } finally {
       _assetsBox = null;
       _maintenanceBox = null;
@@ -111,6 +122,7 @@ class HiveDatabase {
       _homeTasksBox = null;
       _repairsBox = null;
       _documentsBox = null;
+      _appSettingsBox = null;
       _initialized = false;
     }
   }
@@ -160,7 +172,8 @@ class HiveDatabase {
         _schedulesBox == null ||
         _homeTasksBox == null ||
         _repairsBox == null ||
-        _documentsBox == null) {
+        _documentsBox == null ||
+        _appSettingsBox == null) {
       throw const StorageException(
         'Hive database is not initialized. Call HiveDatabase.init() first.',
       );

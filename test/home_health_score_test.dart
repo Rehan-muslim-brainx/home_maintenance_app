@@ -12,7 +12,10 @@ import 'package:home_maintenance_app/services/home_health_score_service.dart';
 
 void main() {
   final service = HomeHealthScoreService();
-  final now = DateTime(2026, 9, 14);
+  // The service measures due dates against the real clock, so fixtures must
+  // be relative to today. A fixed date made "healthy" data go overdue.
+  final clock = DateTime.now();
+  final now = DateTime(clock.year, clock.month, clock.day);
 
   Asset asset({
     required String id,
