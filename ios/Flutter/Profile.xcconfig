@@ -1,0 +1,5 @@
+#include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.profile.xcconfig"
+#include "Generated.xcconfig"
+
+// Force full Xcode for Simulator SDK (native asset hooks / xcrun)
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer

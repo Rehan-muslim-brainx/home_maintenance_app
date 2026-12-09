@@ -51,6 +51,10 @@ dev_dependencies:
   flutter_native_splash: ^2.4.4
 
 flutter:
+  config:
+    # Use CocoaPods for iOS plugins. Hybrid SPM + CocoaPods breaks
+    # ObjC plugins (e.g. flutter_local_notifications) with Flutter.h not found.
+    enable-swift-package-manager: false
   uses-material-design: true
   assets:
     - assets/branding/
@@ -72,3 +76,9 @@ flutter_native_splash:
     image: assets/branding/app_icon.png
   ios: true
   web: false
+
+# Local pin: force DEVELOPER_DIR for xcrun during iOS native-asset hooks.
+# Required when system xcode-select points at Command Line Tools.
+dependency_overrides:
+  objective_c:
+    path: third_party/objective_c
