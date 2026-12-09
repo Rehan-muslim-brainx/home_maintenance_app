@@ -8,6 +8,8 @@ class AppSnackBar {
     BuildContext context,
     String message, {
     bool isError = false,
+    String? actionLabel,
+    VoidCallback? onAction,
   }) {
     final messenger = ScaffoldMessenger.of(context);
     messenger.clearSnackBars();
@@ -22,6 +24,9 @@ class AppSnackBar {
               ? TextStyle(color: colors.onError)
               : null,
         ),
+        action: actionLabel != null && onAction != null
+            ? SnackBarAction(label: actionLabel, onPressed: onAction)
+            : null,
         behavior: SnackBarBehavior.floating,
         backgroundColor: isError ? colors.error : null,
         margin: const EdgeInsets.all(16),

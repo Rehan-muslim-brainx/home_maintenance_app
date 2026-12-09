@@ -32,16 +32,24 @@ void main() {
 
     expect(find.byType(NavigationBar), findsOneWidget);
     expect(find.text('My Home'), findsOneWidget);
-    expect(find.text('What needs my attention right now?'), findsOneWidget);
-    expect(find.text('Home Health'), findsOneWidget);
     expect(
-      find.text('Add your first asset to start measuring home health.'),
+      find.text(
+        'Know what your home needs before it becomes an expensive problem.',
+      ),
       findsOneWidget,
     );
+    expect(find.text('Stored on this device'), findsOneWidget);
+    expect(find.text('Home Health'), findsOneWidget);
+    // The full card (with recommendations) moved to its own screen; the
+    // dashboard hero shows the one-line summary instead.
+    expect(find.text('Nothing needs attention right now.'), findsOneWidget);
 
     await tester.tap(find.text('Assets').last);
     await tester.pumpAndSettle();
-    expect(find.text('No assets yet'), findsOneWidget);
+    expect(
+      find.text('Add your first system to get a maintenance plan'),
+      findsOneWidget,
+    );
 
     // Labels use onlyShowSelected — tap the maintenance icon destination.
     await tester.tap(find.byIcon(Icons.build_outlined));

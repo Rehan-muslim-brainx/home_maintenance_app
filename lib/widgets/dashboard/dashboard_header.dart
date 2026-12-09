@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/constants/ui_constants.dart';
 import '../../core/utils/date_utils.dart';
+import '../../screens/settings/privacy_screen.dart';
 
 /// Dashboard greeting: attention-first framing.
 class DashboardHeader extends StatelessWidget {
@@ -32,9 +33,18 @@ class DashboardHeader extends StatelessWidget {
         ),
         const SizedBox(height: 4),
         Text(
-          'What needs my attention right now?',
+          'Know what your home needs before it becomes an expensive problem.',
           style: theme.textTheme.bodyMedium?.copyWith(
             color: colors.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 8),
+        ActionChip(
+          avatar: Icon(Icons.lock_outline, size: 16, color: colors.primary),
+          label: const Text('Stored on this device'),
+          tooltip: 'How your data is stored',
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => const PrivacyScreen()),
           ),
         ),
         const SizedBox(height: UiConstants.itemGap / 2),

@@ -252,8 +252,8 @@ class _MaintenancePlanScreenState extends State<MaintenancePlanScreen> {
               children: [
                 const SoftEmptyBanner(
                   icon: Icons.event_note_outlined,
-                  title: 'No maintenance plan yet',
-                  subtitle: 'Tell us about your home and we will suggest what to look after and when.',
+                  title: 'Get a maintenance plan for your home',
+                  subtitle: 'Tell us what your home has and we will tell you what to look after, and when.',
                 ),
                 const SizedBox(height: 8),
                 FilledButton.tonal(

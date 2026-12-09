@@ -77,6 +77,19 @@ class AppSettingsService {
         HiveDatabase.repairsBox.isNotEmpty;
   }
 
+  /// Adds [system] to the stored selected systems if it is not there yet.
+  /// Setup status and home type are left unchanged.
+  Future<void> addSelectedSystem(HomeSystemType system) {
+    return _run('save home systems', () async {
+      final systems = selectedSystems;
+      if (systems.contains(system)) return;
+      await HiveDatabase.appSettingsBox.put(
+        _homeSystemsKey,
+        [...systems.map((s) => s.name), system.name],
+      );
+    });
+  }
+
   /// Stores only the setup status.
   Future<void> setSetupStatus(HomeSetupStatus status) {
     return _run('save setup status', () async {

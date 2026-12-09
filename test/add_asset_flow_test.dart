@@ -40,6 +40,10 @@ void main() {
     await tester.tap(find.byType(FloatingActionButton));
     await tester.pumpAndSettle();
 
+    // The add flow now asks first: common system or manual.
+    await tester.tap(find.text('Add manually'));
+    await tester.pumpAndSettle();
+
     expect(find.text('Add asset'), findsWidgets);
 
     await tester.tap(find.widgetWithText(FilledButton, 'Add asset'));

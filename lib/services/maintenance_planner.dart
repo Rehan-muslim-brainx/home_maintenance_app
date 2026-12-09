@@ -229,12 +229,20 @@ class MaintenancePlanner {
   ///   window. Otherwise they are left pending (never deleted).
   /// - Keys holding a task id are never returned, even if that task was
   ///   deleted, so deletions are respected and a second run creates nothing.
+  ///
+  /// [weeklyCap] is then applied (see [applyWeeklyCap]); plan tasks that
+  /// already exist count toward it via [existingPlanDueDates].
+  ///
+  /// When [forAsset] is given, only that asset's templates for its system are
+  /// planned (quick add): no name matching and no pending promotion.
   static List<PlannedTask> plan({
     required HomeType? homeType,
     required Iterable<HomeSystemType> systems,
     required List<Asset> assets,
     required Map<String, String> ledger,
     required DateTime today,
+    List<DateTime> existingPlanDueDates = const [],
+    ({String assetId, HomeSystemType system})? forAsset,
   }) {
     final result = <PlannedTask>[];
 
@@ -263,7 +271,7 @@ class MaintenancePlanner {
             .map((e) => e.key)
             .toList()
           ..sort();
-    for (final key in pendingKeys) {
+    for (final key in forAsset == null ? pendingKeys : const <String>[]) {
       final assetId = assetIdFromKey(key);
       final templateId = templateIdFromKey(key);
       if (assetId == null || templateId == null) continue;
@@ -276,20 +284,106 @@ class MaintenancePlanner {
     }
 
     // 2. New templates not yet in the ledger.
-    final assetBySystem = <HomeSystemType, Asset>{};
-    for (final system in systems.toSet()) {
-      final asset = matchAsset(system, assets);
-      if (asset != null) assetBySystem[system] = asset;
+    final assetIdBySystem = <HomeSystemType, String>{};
+    if (forAsset != null) {
+      assetIdBySystem[forAsset.system] = forAsset.assetId;
+    } else {
+      for (final system in systems.toSet()) {
+        final asset = matchAsset(system, assets);
+        if (asset != null) assetIdBySystem[system] = asset.id;
+      }
     }
     final templates = MaintenanceTemplateCatalog.templatesFor(
-      systems: assetBySystem.keys,
+      systems: assetIdBySystem.keys,
       homeType: homeType,
     );
     for (final template in templates) {
-      final asset = assetBySystem[template.systemType]!;
-      final key = ledgerKey(asset.id, template.id);
+      final assetId = assetIdBySystem[template.systemType]!;
+      final key = ledgerKey(assetId, template.id);
       if (ledger.containsKey(key)) continue;
-      result.add(build(key, asset.id, template));
+      result.add(build(key, assetId, template));
+    }
+    return applyWeeklyCap(result, existingPlanDueDates, today);
+  }
+
+  /// Most plan tasks allowed to be first due in one Monday-Sunday week.
+  static const int weeklyCap = 3;
+
+  /// Monday of the week containing [date], as a UTC date (DST-safe key).
+  static DateTime weekStart(DateTime date) {
+    final day = DateTime.utc(date.year, date.month, date.day);
+    return day.subtract(Duration(days: day.weekday - DateTime.monday));
+  }
+
+  /// Spreads items that will be created now so no week holds more than
+  /// [weeklyCap] plan tasks, counting [existingDueDates] first.
+  ///
+  /// Items are placed in priority order, then by [stableHash] of the
+  /// template id (then ledger key), which makes the result deterministic.
+  /// An item over the cap moves forward a week at a time, keeping its
+  /// weekday, to the first week with room. If that lands past the 90-day
+  /// window it becomes pending. A seasonal item never leaves its season: if
+  /// no in-season week has room it keeps its original date. Pending items
+  /// pass through unchanged and are not counted.
+  static List<PlannedTask> applyWeeklyCap(
+    List<PlannedTask> items,
+    List<DateTime> existingDueDates,
+    DateTime today,
+  ) {
+    final perWeek = <DateTime, int>{};
+    void count(DateTime date) {
+      final week = weekStart(date);
+      perWeek[week] = (perWeek[week] ?? 0) + 1;
+    }
+
+    existingDueDates.forEach(count);
+
+    final order =
+        [
+          for (var i = 0; i < items.length; i++)
+            if (items[i].createTask) i,
+        ]..sort((a, b) {
+          final x = items[a];
+          final y = items[b];
+          final byPriority = x.template.priority.rank.compareTo(
+            y.template.priority.rank,
+          );
+          if (byPriority != 0) return byPriority;
+          final byHash = stableHash(x.template.id)
+              .compareTo(stableHash(y.template.id));
+          if (byHash != 0) return byHash;
+          return x.ledgerKey.compareTo(y.ledgerKey);
+        });
+
+    final result = [...items];
+    for (final i in order) {
+      final item = items[i];
+      final original = item.firstDueDate;
+      var due = original;
+      var weeks = 0;
+      var keepOriginal = false;
+      while ((perWeek[weekStart(due)] ?? 0) >= weeklyCap) {
+        weeks++;
+        due = DateTime(original.year, original.month, original.day + 7 * weeks);
+        if (item.template.isSeasonal &&
+            !item.template.season.months().contains(due.month)) {
+          keepOriginal = true;
+          break;
+        }
+      }
+      if (keepOriginal) due = original;
+
+      final createNow = isWithinWindow(due, today);
+      if (createNow) count(due);
+      result[i] = PlannedTask(
+        ledgerKey: item.ledgerKey,
+        assetId: item.assetId,
+        template: item.template,
+        frequency: item.frequency,
+        customIntervalDays: item.customIntervalDays,
+        firstDueDate: due,
+        createTask: createNow,
+      );
     }
     return result;
   }

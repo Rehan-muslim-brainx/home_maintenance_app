@@ -12,6 +12,7 @@ import '../../widgets/common/section_header.dart';
 import '../plan/maintenance_plan_screen.dart';
 import '../setup/home_setup_screen.dart';
 import 'about_screen.dart';
+import 'privacy_screen.dart';
 
 /// Settings tab — reminders permission + app preferences.
 class SettingsScreen extends StatefulWidget {
@@ -230,6 +231,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   },
                 ),
               ],
+            ),
+          ),
+          const SizedBox(height: UiConstants.sectionGap),
+          const SectionHeader(title: 'Privacy'),
+          const SizedBox(height: UiConstants.itemGap),
+          AppCard(
+            padding: EdgeInsets.zero,
+            child: ListTile(
+              leading: Icon(Icons.lock_outline, color: colors.primary),
+              title: const Text('Privacy'),
+              subtitle: const Text('Your data is stored on this device'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const PrivacyScreen()),
+                );
+              },
             ),
           ),
           const SizedBox(height: UiConstants.sectionGap),

@@ -17,45 +17,10 @@ import '../../storage/app_settings_service.dart';
 import '../../widgets/common/app_card.dart';
 import '../../widgets/common/app_snack_bar.dart';
 import '../../widgets/common/form_sticky_actions.dart';
+import '../../widgets/common/home_system_icons.dart';
 import '../../widgets/common/section_header.dart';
 import '../main/main_navigation_screen.dart';
 import '../plan/maintenance_plan_screen.dart';
-
-/// Systems offered in the checklist. "Other" is left out: it has no
-/// templates and would only create an asset literally named "Other".
-const _checklistSystems = [
-  HomeSystemType.airConditioner,
-  HomeSystemType.hvac,
-  HomeSystemType.waterHeater,
-  HomeSystemType.generator,
-  HomeSystemType.pool,
-  HomeSystemType.garden,
-  HomeSystemType.roof,
-  HomeSystemType.plumbing,
-  HomeSystemType.electrical,
-  HomeSystemType.smokeCoDetectors,
-  HomeSystemType.waterTankPump,
-  HomeSystemType.refrigerator,
-  HomeSystemType.washingMachine,
-];
-
-/// Checklist icons, kept local to this screen on purpose.
-IconData _iconFor(HomeSystemType system) => switch (system) {
-  HomeSystemType.airConditioner => Icons.ac_unit_outlined,
-  HomeSystemType.hvac => Icons.thermostat_outlined,
-  HomeSystemType.waterHeater => Icons.water_drop_outlined,
-  HomeSystemType.generator => Icons.bolt_outlined,
-  HomeSystemType.pool => Icons.pool_outlined,
-  HomeSystemType.garden => Icons.yard_outlined,
-  HomeSystemType.roof => Icons.roofing_outlined,
-  HomeSystemType.plumbing => Icons.plumbing_outlined,
-  HomeSystemType.electrical => Icons.electrical_services_outlined,
-  HomeSystemType.smokeCoDetectors => Icons.sensors_outlined,
-  HomeSystemType.waterTankPump => Icons.propane_tank_outlined,
-  HomeSystemType.refrigerator => Icons.kitchen_outlined,
-  HomeSystemType.washingMachine => Icons.local_laundry_service_outlined,
-  HomeSystemType.other => Icons.devices_other_outlined,
-};
 
 /// Three-step home setup: home type, systems, confirm.
 ///
@@ -88,7 +53,7 @@ class _HomeSetupScreenState extends State<HomeSetupScreen> {
     try {
       _homeType = settings.homeType;
       _systems.addAll(
-        settings.selectedSystems.where(_checklistSystems.contains),
+        settings.selectedSystems.where(homeSystemChoices.contains),
       );
     } catch (_) {
       // Pre-fill is best effort; an empty form is fine.
@@ -118,7 +83,7 @@ class _HomeSetupScreenState extends State<HomeSetupScreen> {
   );
 
   List<HomeSystemType> get _orderedSystems =>
-      _checklistSystems.where(_systems.contains).toList();
+      homeSystemChoices.where(_systems.contains).toList();
 
   void _goTo(int step) {
     setState(() => _step = step);
@@ -361,7 +326,7 @@ class _HomeSetupScreenState extends State<HomeSetupScreen> {
           padding: EdgeInsets.zero,
           child: Column(
             children: [
-              for (final system in _checklistSystems)
+              for (final system in homeSystemChoices)
                 CheckboxListTile(
                   value: _systems.contains(system),
                   onChanged: (checked) => setState(() {
@@ -372,7 +337,7 @@ class _HomeSetupScreenState extends State<HomeSetupScreen> {
                     }
                   }),
                   secondary: ExcludeSemantics(
-                    child: Icon(_iconFor(system), color: colors.primary),
+                    child: Icon(homeSystemIcon(system), color: colors.primary),
                   ),
                   title: Text(system.label),
                 ),

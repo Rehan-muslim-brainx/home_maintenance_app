@@ -46,10 +46,13 @@ class MaintenancePlanService {
   /// later items are stored in the ledger as pending, and pending items are
   /// promoted once they enter the window. Returns how many tasks were created. Throws [StorageException] when the
   /// ledger is unreadable (nothing is created in that case).
+  ///
+  /// [forAsset] limits planning to one asset and its system (quick add).
   Future<int> generate({
     required HomeType? homeType,
     required List<HomeSystemType> systems,
     DateTime? today,
+    ({String assetId, HomeSystemType system})? forAsset,
   }) async {
     final ledger = settings.planLedger;
     if (ledger == null) {
@@ -58,12 +61,21 @@ class MaintenancePlanService {
       );
     }
 
+    // Existing plan tasks count toward the weekly cap.
+    final taskIds = ledger.values.toSet();
+    final existingDueDates = [
+      for (final task in await storage.getAllHomeTasks())
+        if (task.isActive && taskIds.contains(task.id)) task.nextDueDate,
+    ];
+
     final planned = MaintenancePlanner.plan(
       homeType: homeType,
       systems: systems,
       assets: await storage.getAllAssets(),
       ledger: ledger,
       today: today ?? DateTime.now(),
+      existingPlanDueDates: existingDueDates,
+      forAsset: forAsset,
     );
 
     var created = 0;

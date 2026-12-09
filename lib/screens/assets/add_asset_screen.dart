@@ -3,14 +3,21 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/constants/app_constants.dart';
+import '../../core/constants/maintenance_template_catalog.dart';
 import '../../core/constants/ui_constants.dart';
 import '../../core/utils/currency_utils.dart';
 import '../../models/asset.dart';
 import '../../models/asset_category.dart';
 import '../../models/asset_status.dart';
+import '../../models/home_system_type.dart';
 import '../../providers/assets_provider.dart';
 import '../../providers/dashboard_provider.dart';
+import '../../providers/home_tasks_provider.dart';
 import '../../services/asset_photo_service.dart';
+import '../../services/maintenance_plan_service.dart';
+import '../../services/reminder_scheduler.dart';
+import '../../services/storage_service.dart';
+import '../../storage/app_settings_service.dart';
 import '../../storage/storage_exception.dart';
 import '../../widgets/common/app_snack_bar.dart';
 import '../../widgets/common/form_sticky_actions.dart';
@@ -19,13 +26,18 @@ import '../../widgets/forms/app_date_field.dart';
 import '../../widgets/forms/app_dropdown_field.dart';
 import '../../widgets/forms/app_text_field.dart';
 import '../../widgets/forms/asset_photo_field.dart';
+import '../plan/maintenance_plan_screen.dart';
 
 /// Form screen to create or edit a home asset.
 class AddAssetScreen extends StatefulWidget {
-  const AddAssetScreen({super.key, this.asset});
+  const AddAssetScreen({super.key, this.asset, this.presetSystem});
 
   /// When non-null, the form runs in edit mode.
   final Asset? asset;
+
+  /// Quick add from "Common systems": pre-fills name and category and shows
+  /// the "Add recommended maintenance" toggle. Ignored in edit mode.
+  final HomeSystemType? presetSystem;
 
   bool get isEditing => asset != null;
 
@@ -53,6 +65,14 @@ class _AddAssetScreenState extends State<AddAssetScreen> {
   String? _imagePath;
   bool _submitted = false;
 
+  /// Quick add only: create plan tasks for the preset system on save.
+  bool _addMaintenance = true;
+
+  /// Quick add only: how many plan items the toggle adds.
+  int _maintenanceCount = 0;
+
+  HomeSystemType? get _preset => widget.isEditing ? null : widget.presetSystem;
+
   @override
   void initState() {
     super.initState();
@@ -78,6 +98,48 @@ class _AddAssetScreenState extends State<AddAssetScreen> {
       _warrantyStartDate = existing.warrantyStartDate;
       _warrantyExpiryDate = existing.warrantyExpiryDate;
       _imagePath = existing.imagePath;
+    }
+
+    final preset = _preset;
+    if (preset != null) {
+      _nameController.text = preset.defaultAssetName;
+      _category = preset.assetCategory.value;
+      try {
+        _maintenanceCount = MaintenanceTemplateCatalog.templatesFor(
+          systems: [preset],
+          homeType: context.read<AppSettingsService>().homeType,
+        ).length;
+      } catch (_) {
+        _maintenanceCount =
+            MaintenanceTemplateCatalog.templatesForSystem(preset).length;
+      }
+    }
+  }
+
+  /// Quick add: adds the system to the stored selection and plans tasks for
+  /// [asset] only (ledger, 90-day window, weekly cap, one reminder resync).
+  /// Returns tasks created now, or null on failure.
+  Future<int?> _addRecommendedMaintenance(
+    Asset asset,
+    HomeSystemType system,
+  ) async {
+    final settings = context.read<AppSettingsService>();
+    final service = MaintenancePlanService(
+      storage: context.read<StorageService>(),
+      settings: settings,
+      homeTasks: context.read<HomeTasksProvider>(),
+      reminderScheduler: context.read<ReminderScheduler>(),
+    );
+    try {
+      await settings.addSelectedSystem(system);
+      return await service.generate(
+        homeType: settings.homeType,
+        systems: settings.selectedSystems,
+        forAsset: (assetId: asset.id, system: system),
+      );
+    } catch (error) {
+      debugPrint('Quick add plan failed: $error');
+      return null;
     }
   }
 
@@ -169,6 +231,30 @@ class _AddAssetScreenState extends State<AddAssetScreen> {
                   : 'Could not save asset. Try again.'),
           isError: true,
         );
+        return;
+      }
+
+      final preset = _preset;
+      if (preset != null && _addMaintenance) {
+        final created = await _addRecommendedMaintenance(asset, preset);
+        await dashboard.load(showLoading: false);
+        if (!mounted) return;
+        AppSnackBar.show(
+          context,
+          created == null
+              ? '${asset.name} saved, but its maintenance plan could not be added.'
+              : created == 0
+                  ? '${asset.name} saved. Its maintenance is in your plan.'
+                  : '${asset.name} saved. Added $created ${created == 1 ? 'task' : 'tasks'} to your plan.',
+          isError: created == null,
+          actionLabel: 'View plan',
+          onAction: () => navigator.push(
+            MaterialPageRoute<void>(
+              builder: (_) => const MaintenancePlanScreen(),
+            ),
+          ),
+        );
+        navigator.pop(asset);
         return;
       }
 
@@ -309,6 +395,21 @@ class _AddAssetScreenState extends State<AddAssetScreen> {
                         },
                         validator: _validateStatus,
                       ),
+                      if (_preset != null) ...[
+                        const SizedBox(height: UiConstants.itemGap),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Add recommended maintenance'),
+                          subtitle: Text(
+                            'Adds $_maintenanceCount '
+                            '${_maintenanceCount == 1 ? 'task' : 'tasks'} '
+                            'to your plan',
+                          ),
+                          value: _addMaintenance,
+                          onChanged: (value) =>
+                              setState(() => _addMaintenance = value),
+                        ),
+                      ],
                       const SizedBox(height: UiConstants.sectionGap),
                       const SectionHeader(title: 'Details'),
                       const SizedBox(height: UiConstants.itemGap),

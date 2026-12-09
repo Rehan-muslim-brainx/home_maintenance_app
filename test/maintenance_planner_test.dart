@@ -497,4 +497,195 @@ void main() {
       );
     });
   });
+
+  group('weekly cap', () {
+    final allAssets = [
+      for (final s in HomeSystemType.values)
+        _asset(s.name, s.defaultAssetName, s.assetCategory),
+    ];
+
+    List<PlannedTask> fullHouse({
+      List<DateTime> existing = const [],
+      Iterable<HomeSystemType> systems = HomeSystemType.values,
+    }) => MaintenancePlanner.plan(
+      homeType: HomeType.house,
+      systems: systems,
+      assets: allAssets,
+      ledger: const {},
+      today: _today,
+      existingPlanDueDates: existing,
+    );
+
+    Map<DateTime, int> perWeek(Iterable<DateTime> dates) {
+      final counts = <DateTime, int>{};
+      for (final d in dates) {
+        final w = MaintenancePlanner.weekStart(d);
+        counts[w] = (counts[w] ?? 0) + 1;
+      }
+      return counts;
+    }
+
+    PlannedTask item(String templateId, DateTime due) {
+      final t = _t(templateId);
+      return PlannedTask(
+        ledgerKey: 'a|$templateId',
+        assetId: 'a',
+        template: t,
+        frequency: MaintenancePlanner.frequencyFor(t.frequencyMonths),
+        customIntervalDays: null,
+        firstDueDate: due,
+        createTask: true,
+      );
+    }
+
+    test('weeks start on Monday', () {
+      expect(MaintenancePlanner.weekStart(_today), DateTime.utc(2026, 12, 7));
+      expect(
+        MaintenancePlanner.weekStart(DateTime(2026, 12, 13)),
+        DateTime.utc(2026, 12, 7),
+      );
+      expect(
+        MaintenancePlanner.weekStart(DateTime(2026, 12, 14)),
+        DateTime.utc(2026, 12, 14),
+      );
+    });
+
+    test('no week has more than 3 created tasks (full house)', () {
+      final created = fullHouse().where((p) => p.createTask);
+      final counts = perWeek(created.map((p) => p.firstDueDate));
+      expect(counts.values.every((n) => n <= 3), isTrue, reason: '$counts');
+      for (final p in created) {
+        expect(
+          MaintenancePlanner.isWithinWindow(p.firstDueDate, _today),
+          isTrue,
+        );
+      }
+    });
+
+    test('deterministic and independent of input order', () {
+      String sig(List<PlannedTask> ps) =>
+          (ps
+                  .map(
+                    (p) => '${p.ledgerKey}:${p.firstDueDate}:${p.createTask}',
+                  )
+                  .toList()
+                ..sort())
+              .join(',');
+      expect(sig(fullHouse()), sig(fullHouse()));
+      expect(
+        sig(fullHouse(systems: HomeSystemType.values.reversed)),
+        sig(fullHouse()),
+      );
+    });
+
+    test('overflow order: priority first, then template-id hash', () {
+      final due = DateTime(2026, 12, 10);
+      final next = DateTime(2026, 12, 17);
+      // Two lows and two highs in one week; only 3 fit.
+      final placed = MaintenancePlanner.applyWeeklyCap(
+        [
+          item('plumb_clear_slow_drains', due), // low
+          item('gen_test_run', due), // high
+          item('wash_clean_drum', due), // low
+          item('smoke_test_alarms', due), // high
+        ],
+        const [],
+        _today,
+      );
+      final byId = {for (final p in placed) p.template.id: p.firstDueDate};
+      expect(byId['gen_test_run'], due);
+      expect(byId['smoke_test_alarms'], due);
+      // Of the two lows, the smaller hash keeps the last slot.
+      final lows = ['plumb_clear_slow_drains', 'wash_clean_drum']
+        ..sort(
+          (a, b) =>
+              MaintenancePlanner.stableHash(a)
+                  .compareTo(MaintenancePlanner.stableHash(b)),
+        );
+      expect(byId[lows.first], due);
+      expect(byId[lows.last], next);
+    });
+
+    test('existing ledger tasks count toward the cap', () {
+      final due = DateTime(2026, 12, 10);
+      final placed = MaintenancePlanner.applyWeeklyCap(
+        [item('gen_test_run', due)],
+        [DateTime(2026, 12, 7), DateTime(2026, 12, 9), DateTime(2026, 12, 13)],
+        _today,
+      );
+      expect(placed.single.firstDueDate, DateTime(2026, 12, 17));
+      expect(placed.single.createTask, isTrue);
+    });
+
+    test('items pushed past 90 days become pending', () {
+      // Fill every week of the window with 3 existing tasks.
+      final existing = [
+        for (var d = 0; d <= 100; d += 7)
+          for (var k = 0; k < 3; k++) _today.add(Duration(days: d)),
+      ];
+      final placed = MaintenancePlanner.applyWeeklyCap(
+        [item('gen_test_run', DateTime(2026, 12, 10))],
+        existing,
+        _today,
+      );
+      expect(placed.single.createTask, isFalse);
+      expect(
+        MaintenancePlanner.isWithinWindow(placed.single.firstDueDate, _today),
+        isFalse,
+      );
+    });
+
+    test('seasonal items never leave their season', () {
+      final existing = [
+        for (var d = 0; d <= 100; d += 7)
+          for (var k = 0; k < 3; k++) _today.add(Duration(days: d)),
+      ];
+      final original = DateTime(2026, 12, 11); // winter
+      final placed = MaintenancePlanner.applyWeeklyCap(
+        [item('garden_trim_trees', original)],
+        existing,
+        _today,
+      );
+      // No in-season week has room: it keeps its original date.
+      expect(placed.single.firstDueDate, original);
+      expect(placed.single.createTask, isTrue);
+    });
+
+    test('pending items pass through and are not counted', () {
+      final pending = PlannedTask(
+        ledgerKey: 'a|hvac_heating_service',
+        assetId: 'a',
+        template: _t('hvac_heating_service'),
+        frequency: TaskFrequency.yearly,
+        customIntervalDays: null,
+        firstDueDate: DateTime(2027, 9, 3),
+        createTask: false,
+      );
+      final placed = MaintenancePlanner.applyWeeklyCap(
+        [pending],
+        const [],
+        _today,
+      );
+      expect(identical(placed.single.template, pending.template), isTrue);
+      expect(placed.single.firstDueDate, pending.firstDueDate);
+      expect(placed.single.createTask, isFalse);
+    });
+
+    test('forAsset plans only that asset and system', () {
+      final planned = MaintenancePlanner.plan(
+        homeType: null,
+        systems: const [],
+        assets: const [],
+        ledger: const {'other|ac_clean_filters': 'task-1'},
+        today: _today,
+        forAsset: (assetId: 'new-ac', system: HomeSystemType.airConditioner),
+      );
+      expect(planned.map((p) => p.ledgerKey).toSet(), {
+        for (final t in MaintenanceTemplateCatalog.templatesForSystem(
+          HomeSystemType.airConditioner,
+        ))
+          'new-ac|${t.id}',
+      });
+    });
+  });
 }

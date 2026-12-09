@@ -120,7 +120,7 @@ class _HomeTasksScreenState extends State<HomeTasksScreen> {
                           ? 'No tasks yet'
                           : 'No active tasks',
                       subtitle:
-                          'Add household chores like smoke detectors, filters, or insurance renewals. These are not asset maintenance records.',
+                          'Add a task to get reminded before it is due, like testing smoke alarms or renewing insurance. Adding a common system in Assets can add its maintenance here.',
                       actionLabel: 'Add task',
                       onAction: _addTask,
                     ),
