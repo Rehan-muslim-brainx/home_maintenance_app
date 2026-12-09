@@ -10,6 +10,7 @@ class DashboardHealthScoreCard extends StatelessWidget {
     super.key,
     required this.score,
     this.onRecommendationTap,
+    this.onTap,
     this.compact = false,
     this.rangeLabel,
     this.summary,
@@ -18,6 +19,9 @@ class DashboardHealthScoreCard extends StatelessWidget {
   final HomeHealthScore score;
   final void Function(HomeHealthRecommendation recommendation)?
       onRecommendationTap;
+
+  /// Makes the whole card tappable (used by the dashboard hero).
+  final VoidCallback? onTap;
 
   /// Hero mode: score, [rangeLabel] and [summary] only, without the area
   /// breakdown and recommendations. Default false keeps the full card.
@@ -36,6 +40,7 @@ class DashboardHealthScoreCard extends StatelessWidget {
     final tone = _toneFor(score.overall, colors);
 
     return AppCard(
+      onTap: onTap,
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

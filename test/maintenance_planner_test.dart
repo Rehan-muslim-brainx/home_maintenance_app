@@ -80,22 +80,50 @@ void main() {
       expect(lateMonth.day, lessThanOrEqualTo(31));
     });
 
-    test('non-seasonal: due within the priority window', () {
-      final windows = {
-        TemplatePriority.high: 7,
-        TemplatePriority.medium: 14,
-        TemplatePriority.low: 30,
-      };
+    test('non-seasonal high priority: due within 1-14 days', () {
       for (final template in MaintenanceTemplateCatalog.all) {
         if (template.isSeasonal) continue;
-        final due = MaintenancePlanner.firstDueDate(template, _today);
-        final days = due.difference(_today).inDays;
+        if (template.priority != TemplatePriority.high) continue;
+        final days = MaintenancePlanner.firstDueDate(
+          template,
+          _today,
+        ).difference(_today).inDays;
+        expect(days, inInclusiveRange(1, 14), reason: template.id);
+      }
+    });
+
+    test('non-seasonal medium/low: spread across interval, max 365 days', () {
+      var beyond90 = 0;
+      for (final template in MaintenanceTemplateCatalog.all) {
+        if (template.isSeasonal) continue;
+        if (template.priority == TemplatePriority.high) continue;
+        final interval = MaintenancePlanner.intervalDaysFor(
+          template.frequencyMonths,
+        );
+        final span = interval < 365 ? interval : 365;
+        final days = MaintenancePlanner.firstDueDate(
+          template,
+          _today,
+        ).difference(_today).inDays;
+        expect(days, inInclusiveRange(1, span), reason: template.id);
         expect(
           days,
-          inInclusiveRange(1, windows[template.priority]!),
+          1 + MaintenancePlanner.stableHash(template.id) % span,
           reason: template.id,
         );
+        if (days > 90) beyond90++;
       }
+      // The spread actually pushes some first due dates past the window.
+      expect(beyond90, greaterThan(0));
+    });
+
+    test('a 24-month interval is capped at 365 days', () {
+      final t = _t('wh_inspect_anode_rod'); // medium, 24 months
+      final days = MaintenancePlanner.firstDueDate(
+        t,
+        _today,
+      ).difference(_today).inDays;
+      expect(days, inInclusiveRange(1, 365));
     });
 
     test('stagger is deterministic and spreads tasks', () {
@@ -297,7 +325,10 @@ void main() {
         for (final p in planned) {
           final days = p.firstDueDate.difference(_today).inDays;
           expect(p.createTask, days <= 90, reason: p.template.id);
-          if (!p.template.isSeasonal) expect(p.createTask, isTrue);
+          if (!p.template.isSeasonal &&
+              p.template.priority == TemplatePriority.high) {
+            expect(p.createTask, isTrue, reason: p.template.id);
+          }
         }
         // Autumn templates from December are ~9 months out: pending.
         final autumn = planned.firstWhere(
@@ -375,22 +406,41 @@ void main() {
       );
     });
 
-    test('pending items are promoted even if the system is deselected', () {
+    test('pending items of a deselected system stay pending', () {
       final ledger = {'ac|ac_professional_service': 'pending'};
-      final promoted = MaintenancePlanner.plan(
+      final deselected = MaintenancePlanner.plan(
         homeType: HomeType.house,
-        systems: const [],
+        systems: const [HomeSystemType.roof],
         assets: assets,
         ledger: ledger,
         today: DateTime(2027, 2, 1),
       );
-      expect(promoted.single.ledgerKey, 'ac|ac_professional_service');
+      expect(
+        deselected.map((p) => p.ledgerKey),
+        isNot(contains('ac|ac_professional_service')),
+      );
+
+      // Re-selected later: promoted as normal.
+      final reselected = MaintenancePlanner.plan(
+        homeType: HomeType.house,
+        systems: const [HomeSystemType.airConditioner],
+        assets: assets,
+        ledger: ledger,
+        today: DateTime(2027, 2, 1),
+      );
+      expect(
+        reselected
+            .where((p) => p.ledgerKey == 'ac|ac_professional_service')
+            .single
+            .createTask,
+        isTrue,
+      );
     });
 
     test('pending items for a deleted asset are ignored', () {
       final promoted = MaintenancePlanner.plan(
         homeType: HomeType.house,
-        systems: const [],
+        systems: const [HomeSystemType.airConditioner],
         assets: const [],
         ledger: const {'gone|ac_professional_service': 'pending'},
         today: DateTime(2027, 2, 1),

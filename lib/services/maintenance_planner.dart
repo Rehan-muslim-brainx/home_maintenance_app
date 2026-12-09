@@ -74,12 +74,13 @@ class MaintenancePlanner {
   /// Average days per month used to convert template months to days.
   static const double daysPerMonth = 30.4375;
 
-  /// Days in the first-due window for non-seasonal templates, by priority.
-  static const Map<TemplatePriority, int> priorityWindowDays = {
-    TemplatePriority.high: 7,
-    TemplatePriority.medium: 14,
-    TemplatePriority.low: 30,
-  };
+  /// High-priority non-seasonal templates are first due within this many
+  /// days.
+  static const int highPriorityWindowDays = 14;
+
+  /// Medium/low non-seasonal templates spread over their interval, but never
+  /// further out than this many days.
+  static const int maxSpreadDays = 365;
 
   /// Only items first due within this many days become HomeTasks.
   static const int windowDays = 90;
@@ -164,9 +165,12 @@ class MaintenancePlanner {
   ///   app has no hemisphere setting). If that is the current month, due
   ///   today plus a stagger of 0–6 days, clamped to the month's last day.
   ///   Otherwise due on day 1 + stagger (0–13) of that month.
-  /// - Non-seasonal: due 1..window days from today, where window is the
-  ///   priority window (high 7, medium 14, low 30) capped at the interval,
-  ///   and the exact day is a stagger derived from the template id.
+  /// - Non-seasonal, high priority: due 1..14 days from today.
+  /// - Non-seasonal, medium or low priority: due 1..span days from today,
+  ///   where span is the template interval capped at 365 days, so long
+  ///   intervals start spread out over the year.
+  /// In both cases the exact day is a stagger from [stableHash] of the
+  /// template id, so the result is deterministic.
   static DateTime firstDueDate(MaintenanceTemplate template, DateTime today) {
     final day = DateTime(today.year, today.month, today.day);
 
@@ -189,10 +193,10 @@ class MaintenancePlanner {
       }
     }
 
-    final interval = intervalDaysFor(template.frequencyMonths);
-    var window = priorityWindowDays[template.priority]!;
-    if (interval < window) window = interval;
-    final offset = 1 + staggerDays(template.id, window);
+    final span = template.priority == TemplatePriority.high
+        ? highPriorityWindowDays
+        : _min(intervalDaysFor(template.frequencyMonths), maxSpreadDays);
+    final offset = 1 + staggerDays(template.id, span);
     return DateTime(day.year, day.month, day.day + offset);
   }
 
@@ -220,8 +224,9 @@ class MaintenancePlanner {
   ///   for [systems] and [homeType] (systems with no matching asset are
   ///   skipped). Each is returned with [PlannedTask.createTask] true when its
   ///   first due date is within [windowDays], otherwise false (store pending).
-  /// - Pending keys whose asset still exists are returned with
-  ///   `createTask: true` once they enter the window, otherwise ignored.
+  /// - Pending keys whose asset still exists and whose system is still in
+  ///   [systems] are returned with `createTask: true` once they enter the
+  ///   window. Otherwise they are left pending (never deleted).
   /// - Keys holding a task id are never returned, even if that task was
   ///   deleted, so deletions are respected and a second run creates nothing.
   static List<PlannedTask> plan({
@@ -250,6 +255,7 @@ class MaintenancePlanner {
     }
 
     // 1. Promote pending items that have entered the window.
+    final selected = systems.toSet();
     final assetIds = {for (final a in assets) a.id};
     final pendingKeys =
         ledger.entries
@@ -264,6 +270,7 @@ class MaintenancePlanner {
       if (!assetIds.contains(assetId)) continue;
       final template = MaintenanceTemplateCatalog.byId(templateId);
       if (template == null) continue;
+      if (!selected.contains(template.systemType)) continue; // deselected
       final item = build(key, assetId, template);
       if (item.createTask) result.add(item);
     }
@@ -286,6 +293,8 @@ class MaintenancePlanner {
     }
     return result;
   }
+
+  static int _min(int a, int b) => a < b ? a : b;
 
   /// Section for a task due on [dueDate], relative to [today].
   static PlanSection sectionFor({

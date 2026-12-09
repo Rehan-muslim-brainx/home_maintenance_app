@@ -26,6 +26,7 @@ import '../assets/add_asset_screen.dart';
 import '../assets/asset_detail_screen.dart';
 import '../maintenance/add_maintenance_screen.dart';
 import '../maintenance/maintenance_detail_screen.dart';
+import 'home_health_detail_screen.dart';
 import '../plan/maintenance_plan_screen.dart';
 import '../repairs/add_repair_screen.dart';
 import '../repairs/repair_detail_screen.dart';
@@ -118,6 +119,8 @@ class _HomeScreenState extends State<HomeScreen> {
       HealthActionKind.overdueTask ||
       HealthActionKind.taskDueSoon =>
         HomeTaskDetailScreen(taskId: id!),
+      HealthActionKind.overdueMaintenance =>
+        MaintenanceDetailScreen(recordId: id!),
       HealthActionKind.warrantyExpiring => AssetDetailScreen(assetId: id!),
       HealthActionKind.activeRepair => RepairDetailScreen(repairId: id!),
       HealthActionKind.buildPlan => const HomeSetupScreen(),
@@ -130,11 +133,28 @@ class _HomeScreenState extends State<HomeScreen> {
     await context.read<DashboardProvider>().load(showLoading: false);
   }
 
+  /// Full Home Health card (area bars and recommendations) on its own
+  /// screen. A recommendation tap closes it, then opens the target as before.
+  Future<void> _openHealthDetail(DashboardProvider dashboard) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => HomeHealthDetailScreen(
+          score: dashboard.healthScore,
+          onRecommendationTap: (rec) {
+            Navigator.of(context).pop();
+            _openRecommendation(rec);
+          },
+        ),
+      ),
+    );
+  }
+
   /// Home Health top section: hero, "Needs attention", summary tiles.
   List<Widget> _buildHealthSection(DashboardProvider dashboard) {
     final today = DateTime.now();
     final counts = HomeHealthActions.counts(
       tasks: dashboard.tasks,
+      maintenance: dashboard.maintenance,
       assets: dashboard.assets,
       repairs: dashboard.repairs,
       today: today,
@@ -146,6 +166,7 @@ class _HomeScreenState extends State<HomeScreen> {
       final ledger = settings.planLedger;
       actions = HomeHealthActions.build(
         tasks: dashboard.tasks,
+        maintenance: dashboard.maintenance,
         assets: dashboard.assets,
         repairs: dashboard.repairs,
         setupStatus: settings.setupStatus,
@@ -157,6 +178,7 @@ class _HomeScreenState extends State<HomeScreen> {
       // Settings unavailable: show the list without setup nudges.
       actions = HomeHealthActions.build(
         tasks: dashboard.tasks,
+        maintenance: dashboard.maintenance,
         assets: dashboard.assets,
         repairs: dashboard.repairs,
         setupStatus: null,
@@ -171,6 +193,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return [
       DashboardHealthScoreCard(
         score: dashboard.healthScore,
+        onTap: () => _openHealthDetail(dashboard),
         compact: true,
         rangeLabel: HomeHealthActions.scoreLabel(dashboard.healthScore.overall),
         summary: HomeHealthActions.summaryLine(counts),
@@ -195,7 +218,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 ListTile(
                   leading: Icon(
                     _healthActionIcon(action.kind),
-                    color: action.kind == HealthActionKind.overdueTask
+                    color: action.kind == HealthActionKind.overdueTask ||
+                            action.kind == HealthActionKind.overdueMaintenance
                         ? colors.error
                         : colors.primary,
                   ),
@@ -217,10 +241,14 @@ class _HomeScreenState extends State<HomeScreen> {
           Expanded(
             child: DashboardStatCard(
               icon: Icons.warning_amber_rounded,
-              value: '${counts.overdueTasks}',
+              value: '${counts.overdue}',
               label: 'Overdue',
-              emphasize: counts.overdueTasks > 0,
-              onTap: () => tabs.goTo(AppTabController.tasks),
+              emphasize: counts.overdue > 0,
+              onTap: () => tabs.goTo(
+                counts.overdueTasks == 0 && counts.overdueMaintenance > 0
+                    ? AppTabController.maintenance
+                    : AppTabController.tasks,
+              ),
             ),
           ),
           const SizedBox(width: 8),
@@ -259,6 +287,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   static IconData _healthActionIcon(HealthActionKind kind) => switch (kind) {
         HealthActionKind.overdueTask => Icons.warning_amber_rounded,
+        HealthActionKind.overdueMaintenance => Icons.build_outlined,
         HealthActionKind.taskDueSoon => Icons.event_outlined,
         HealthActionKind.warrantyExpiring => Icons.verified_outlined,
         HealthActionKind.activeRepair => Icons.handyman_outlined,
@@ -416,11 +445,6 @@ class _HomeScreenState extends State<HomeScreen> {
                     const DashboardHeader(),
                     const SizedBox(height: UiConstants.itemGap),
                     ..._buildHealthSection(dashboard),
-                    DashboardHealthScoreCard(
-                      score: dashboard.healthScore,
-                      onRecommendationTap: _openRecommendation,
-                    ),
-                    const SizedBox(height: UiConstants.emptyStateTopGap),
                     EmptyStateWidget(
                       icon: Icons.home_outlined,
                       title: 'Your home is ready to track',
@@ -457,44 +481,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   const DashboardHeader(),
                   const SizedBox(height: UiConstants.itemGap),
                   ..._buildHealthSection(dashboard),
-                  DashboardHealthScoreCard(
-                    score: dashboard.healthScore,
-                    onRecommendationTap: _openRecommendation,
-                  ),
-                  const SizedBox(height: UiConstants.sectionGap),
-                  const SectionHeader(
-                    title: 'Home Overview',
-                    subtitle: 'Snapshot of your home',
-                  ),
-                  const SizedBox(height: UiConstants.itemGap),
-                  _OverviewGrid(dashboard: dashboard),
-                  const SizedBox(height: UiConstants.sectionGap),
-                  SectionHeader(
-                    title: 'Attention Required',
-                    subtitle: dashboard.attentionItems.isEmpty
-                        ? 'Nothing urgent right now'
-                        : 'Most important items first',
-                  ),
-                  const SizedBox(height: UiConstants.itemGap),
-                  if (dashboard.attentionItems.isEmpty)
-                    const SoftEmptyBanner(
-                      icon: Icons.check_circle_outline,
-                      title: 'You\'re caught up',
-                      subtitle: 'No overdue items or active repairs.',
-                    )
-                  else
-                    ...dashboard.attentionItems.map(
-                      (item) => Padding(
-                        padding: const EdgeInsets.only(
-                          bottom: UiConstants.itemGap,
-                        ),
-                        child: DashboardItemCard(
-                          item: item,
-                          onTap: () => _openItem(item),
-                        ),
-                      ),
-                    ),
-                  const SizedBox(height: UiConstants.sectionGap),
                   SectionHeader(
                     title: 'Upcoming',
                     subtitle: dashboard.upcomingItems.isEmpty
@@ -602,82 +588,6 @@ class _HomeScreenState extends State<HomeScreen> {
           },
         ),
       ),
-    );
-  }
-}
-
-class _OverviewGrid extends StatelessWidget {
-  const _OverviewGrid({required this.dashboard});
-
-  final DashboardProvider dashboard;
-
-  @override
-  Widget build(BuildContext context) {
-    final tabs = context.read<AppTabController>();
-
-    return Column(
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: DashboardStatCard(
-                icon: Icons.devices_other_rounded,
-                value: '${dashboard.totalAssets}',
-                label: 'Total Assets',
-                onTap: () => tabs.goTo(AppTabController.assets),
-              ),
-            ),
-            const SizedBox(width: UiConstants.itemGap),
-            Expanded(
-              child: DashboardStatCard(
-                icon: Icons.build_outlined,
-                value: '${dashboard.maintenanceDueCount}',
-                label: 'Maintenance Due',
-                emphasize: dashboard.maintenanceDueCount > 0,
-                onTap: () => tabs.goTo(AppTabController.maintenance),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: UiConstants.itemGap),
-        Row(
-          children: [
-            Expanded(
-              child: DashboardStatCard(
-                icon: Icons.warning_amber_rounded,
-                value: '${dashboard.overdueItemsCount}',
-                label: 'Overdue Items',
-                emphasize: dashboard.overdueItemsCount > 0,
-                onTap: () {
-                  if (dashboard.overdueItemsCount > 0) {
-                    tabs.goTo(AppTabController.maintenance);
-                  } else {
-                    tabs.goTo(AppTabController.tasks);
-                  }
-                },
-              ),
-            ),
-            const SizedBox(width: UiConstants.itemGap),
-            Expanded(
-              child: DashboardStatCard(
-                icon: Icons.verified_outlined,
-                value: '${dashboard.warrantyExpiringCount}',
-                label: 'Warranties Expiring',
-                emphasize: dashboard.warrantyExpiringCount > 0,
-                onTap: () => tabs.goTo(AppTabController.assets),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: UiConstants.itemGap),
-        DashboardStatCard(
-          icon: Icons.handyman_outlined,
-          value: '${dashboard.activeRepairsCount}',
-          label: 'Active Repairs',
-          emphasize: dashboard.activeRepairsCount > 0,
-          onTap: () => tabs.goTo(AppTabController.assets),
-        ),
-      ],
     );
   }
 }

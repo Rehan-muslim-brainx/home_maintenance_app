@@ -1,5 +1,6 @@
 import '../models/asset.dart';
 import '../models/home_task.dart';
+import '../models/maintenance_record.dart';
 import '../models/repair_record.dart';
 import 'home_setup_planner.dart';
 
@@ -7,6 +8,9 @@ import 'home_setup_planner.dart';
 enum HealthActionKind {
   /// Opens the task detail ([HealthAction.targetId] is the task id).
   overdueTask,
+
+  /// Opens the maintenance record ([HealthAction.targetId] is its id).
+  overdueMaintenance,
 
   /// Opens the task detail ([HealthAction.targetId] is the task id).
   taskDueSoon,
@@ -35,7 +39,8 @@ class HealthAction {
   /// One line of plain text.
   final String text;
 
-  /// Task, asset or repair id; null for setup and plan rows.
+  /// Task, maintenance record, asset or repair id; null for setup and plan
+  /// rows.
   final String? targetId;
 }
 
@@ -44,6 +49,7 @@ class HomeHealthCounts {
   /// Creates counts.
   const HomeHealthCounts({
     required this.overdueTasks,
+    required this.overdueMaintenance,
     required this.dueThisWeek,
     required this.warrantiesExpiring,
     required this.activeRepairs,
@@ -51,6 +57,12 @@ class HomeHealthCounts {
 
   /// Active tasks whose due date is before today.
   final int overdueTasks;
+
+  /// Assets whose soonest next maintenance date is before today.
+  final int overdueMaintenance;
+
+  /// Everything overdue: tasks plus maintenance.
+  int get overdue => overdueTasks + overdueMaintenance;
 
   /// Active tasks due today through 7 days from today.
   final int dueThisWeek;
@@ -78,12 +90,18 @@ class HomeHealthActions {
   /// Counts from current data, relative to [today].
   static HomeHealthCounts counts({
     required List<HomeTask> tasks,
+    required List<MaintenanceRecord> maintenance,
     required List<Asset> assets,
     required List<RepairRecord> repairs,
     required DateTime today,
   }) {
     return HomeHealthCounts(
       overdueTasks: _overdue(tasks, today).length,
+      overdueMaintenance: _overdueMaintenance(
+        maintenance,
+        assets,
+        today,
+      ).length,
       dueThisWeek: _dueSoon(tasks, today).length,
       warrantiesExpiring: _expiring(assets, today).length,
       activeRepairs: repairs.where((r) => r.isActive).length,
@@ -92,15 +110,19 @@ class HomeHealthActions {
 
   /// "Needs attention" rows, most urgent first, at most [maxRows].
   ///
-  /// Order: overdue tasks (most overdue first), tasks due within 7 days
+  /// Order: overdue tasks and overdue maintenance together (most overdue
+  /// first), tasks due within 7 days
   /// (soonest first), warranties expiring within 60 days (soonest first),
   /// active repairs (oldest first), then one setup nudge:
   /// - "Build your maintenance plan" when setup was skipped (either skip
   ///   status) and [hasPlan] is false;
   /// - "View your maintenance plan" when setup is completed but there are
   ///   no active tasks.
+  /// When a nudge applies, it always gets the last row: at most
+  /// `maxRows - 1` urgent rows are shown before it.
   static List<HealthAction> build({
     required List<HomeTask> tasks,
+    required List<MaintenanceRecord> maintenance,
     required List<Asset> assets,
     required List<RepairRecord> repairs,
     required HomeSetupStatus? setupStatus,
@@ -108,17 +130,32 @@ class HomeHealthActions {
     required DateTime today,
   }) {
     final rows = <HealthAction>[];
+    final assetNames = {for (final a in assets) a.id: a.displayTitle};
 
-    for (final task in _overdue(tasks, today)) {
-      final days = -_daysUntil(task.nextDueDate, today);
-      rows.add(
-        HealthAction(
-          kind: HealthActionKind.overdueTask,
-          text: '${task.title} is $days ${days == 1 ? 'day' : 'days'} overdue',
-          targetId: task.id,
+    String overdueBy(int days) => '$days ${days == 1 ? 'day' : 'days'} overdue';
+    final overdue = <(DateTime, HealthAction)>[
+      for (final task in _overdue(tasks, today))
+        (
+          task.nextDueDate,
+          HealthAction(
+            kind: HealthActionKind.overdueTask,
+            text:
+                '${task.title} is ${overdueBy(-_daysUntil(task.nextDueDate, today))}',
+            targetId: task.id,
+          ),
         ),
-      );
-    }
+      for (final record in _overdueMaintenance(maintenance, assets, today))
+        (
+          record.nextMaintenanceDate!,
+          HealthAction(
+            kind: HealthActionKind.overdueMaintenance,
+            text:
+                '${assetNames[record.assetId]} maintenance is ${overdueBy(-_daysUntil(record.nextMaintenanceDate!, today))}',
+            targetId: record.id,
+          ),
+        ),
+    ]..sort((a, b) => a.$1.compareTo(b.$1));
+    rows.addAll(overdue.map((e) => e.$2));
 
     for (final task in _dueSoon(tasks, today)) {
       rows.add(
@@ -142,7 +179,6 @@ class HomeHealthActions {
       );
     }
 
-    final assetNames = {for (final a in assets) a.id: a.displayTitle};
     final active = repairs.where((r) => r.isActive).toList()
       ..sort((a, b) => a.reportedDate.compareTo(b.reportedDate));
     for (final repair in active) {
@@ -156,27 +192,25 @@ class HomeHealthActions {
       );
     }
 
+    HealthAction? nudge;
     final skipped =
         setupStatus == HomeSetupStatus.skipped ||
         setupStatus == HomeSetupStatus.skippedExistingUser;
     if (skipped && !hasPlan) {
-      rows.add(
-        const HealthAction(
-          kind: HealthActionKind.buildPlan,
-          text: 'Build your maintenance plan',
-        ),
+      nudge = const HealthAction(
+        kind: HealthActionKind.buildPlan,
+        text: 'Build your maintenance plan',
       );
     } else if (setupStatus == HomeSetupStatus.completed &&
         !tasks.any((t) => t.isActive)) {
-      rows.add(
-        const HealthAction(
-          kind: HealthActionKind.viewPlan,
-          text: 'View your maintenance plan',
-        ),
+      nudge = const HealthAction(
+        kind: HealthActionKind.viewPlan,
+        text: 'View your maintenance plan',
       );
     }
 
-    return rows.take(maxRows).toList(growable: false);
+    if (nudge == null) return rows.take(maxRows).toList(growable: false);
+    return [...rows.take(maxRows - 1), nudge];
   }
 
   /// Plain label for a 0–100 score. Thresholds match the score card colors.
@@ -191,8 +225,8 @@ class HomeHealthActions {
     String plural(int n, String one, String many) =>
         '$n ${n == 1 ? one : many}';
     final parts = [
-      if (counts.overdueTasks > 0)
-        plural(counts.overdueTasks, 'overdue task', 'overdue tasks'),
+      if (counts.overdue > 0)
+        plural(counts.overdue, 'overdue item', 'overdue items'),
       if (counts.dueThisWeek > 0)
         '${plural(counts.dueThisWeek, 'task', 'tasks')} due this week',
       if (counts.warrantiesExpiring > 0)
@@ -206,6 +240,29 @@ class HomeHealthActions {
     ];
     if (parts.isEmpty) return 'Nothing needs attention right now.';
     return '${parts.join(', ')}.';
+  }
+
+  /// Soonest next-maintenance record per existing asset, kept when that date
+  /// is before today. Same per-asset rule the dashboard and Home Health
+  /// score already use.
+  static List<MaintenanceRecord> _overdueMaintenance(
+    List<MaintenanceRecord> records,
+    List<Asset> assets,
+    DateTime today,
+  ) {
+    final assetIds = {for (final a in assets) a.id};
+    final soonest = <String, MaintenanceRecord>{};
+    for (final record in records) {
+      final next = record.nextMaintenanceDate;
+      if (next == null || !assetIds.contains(record.assetId)) continue;
+      final current = soonest[record.assetId];
+      if (current == null || next.isBefore(current.nextMaintenanceDate!)) {
+        soonest[record.assetId] = record;
+      }
+    }
+    return soonest.values
+        .where((r) => _daysUntil(r.nextMaintenanceDate!, today) < 0)
+        .toList();
   }
 
   static List<HomeTask> _overdue(List<HomeTask> tasks, DateTime today) =>

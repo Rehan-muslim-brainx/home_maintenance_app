@@ -4,6 +4,25 @@ import '../models/maintenance_record.dart';
 import 'notification_service.dart';
 import 'storage_service.dart';
 
+/// One notification [ReminderScheduler] may schedule. Plain data.
+class ReminderCandidate {
+  /// Creates a candidate with the same fields passed to
+  /// [NotificationService.schedule].
+  const ReminderCandidate({
+    required this.id,
+    required this.title,
+    required this.body,
+    required this.when,
+    this.payload,
+  });
+
+  final int id;
+  final String title;
+  final String body;
+  final DateTime when;
+  final String? payload;
+}
+
 /// Domain scheduler for maintenance, home-task, and warranty reminders.
 ///
 /// Always [resyncAll] after create/update/delete so pending notifications
@@ -26,9 +45,31 @@ class ReminderScheduler {
   /// Fire overdue alerts this many days after the due date.
   static const int overdueDaysAfter = 1;
 
-  /// Cancels all pending reminders, then schedules from current local data.
+  /// Most notifications kept pending at once, on every platform. iOS allows
+  /// 64 pending local notifications; 60 leaves headroom.
+  static const int maxPendingReminders = 60;
+
+  /// Pure selection: drops candidates whose fire time is not after [now],
+  /// sorts by fire time (then id, for a stable order) and keeps the soonest
+  /// [cap]. Later ones are scheduled by a future resync as these pass.
+  static List<ReminderCandidate> selectForScheduling(
+    Iterable<ReminderCandidate> candidates, {
+    required DateTime now,
+    int cap = maxPendingReminders,
+  }) {
+    final future = candidates.where((c) => c.when.isAfter(now)).toList()
+      ..sort((a, b) {
+        final byTime = a.when.compareTo(b.when);
+        return byTime != 0 ? byTime : a.id.compareTo(b.id);
+      });
+    return future.take(cap).toList(growable: false);
+  }
+
+  /// Cancels all pending reminders, then schedules the soonest
+  /// [maxPendingReminders] from current local data.
   Future<void> resyncAll() async {
     await notifications.cancelAll();
+    final candidates = <ReminderCandidate>[];
 
     final assets = await storage.getAllAssets();
     final records = await storage.getAllMaintenanceRecords();
@@ -36,7 +77,7 @@ class ReminderScheduler {
     final assetById = {for (final asset in assets) asset.id: asset};
 
     for (final asset in assets) {
-      await _scheduleWarrantyReminders(asset);
+      _scheduleWarrantyReminders(asset, candidates);
     }
 
     // One maintenance schedule per asset (soonest next due) avoids duplicates.
@@ -56,16 +97,30 @@ class ReminderScheduler {
     for (final entry in soonestByAsset.entries) {
       final asset = assetById[entry.key];
       if (asset == null) continue;
-      await _scheduleMaintenanceReminders(asset, entry.value);
+      _scheduleMaintenanceReminders(asset, entry.value, candidates);
     }
 
     for (final task in tasks) {
       if (!task.isActive) continue;
-      await _scheduleHomeTaskReminders(task);
+      _scheduleHomeTaskReminders(task, candidates);
+    }
+
+    final selected = selectForScheduling(candidates, now: DateTime.now());
+    for (final reminder in selected) {
+      await notifications.schedule(
+        id: reminder.id,
+        title: reminder.title,
+        body: reminder.body,
+        when: reminder.when,
+        payload: reminder.payload,
+      );
     }
   }
 
-  Future<void> _scheduleWarrantyReminders(Asset asset) async {
+  void _scheduleWarrantyReminders(
+    Asset asset,
+    List<ReminderCandidate> out,
+  ) {
     final expiry = asset.warrantyExpiryDate;
     if (expiry == null) return;
 
@@ -75,20 +130,21 @@ class ReminderScheduler {
       final fireAt = fireDate(expiry, daysBefore: days);
       if (fireAt == null) continue;
 
-      await notifications.schedule(
+      out.add(ReminderCandidate(
         id: notificationId('warranty', asset.id, days),
         title: 'Warranty Expiring Soon',
         body: warrantyBody(label, days),
         when: fireAt,
         payload: 'warranty:${asset.id}:$days',
-      );
+      ));
     }
   }
 
-  Future<void> _scheduleMaintenanceReminders(
+  void _scheduleMaintenanceReminders(
     Asset asset,
     MaintenanceRecord record,
-  ) async {
+    List<ReminderCandidate> out,
+  ) {
     final due = record.nextMaintenanceDate;
     if (due == null) return;
 
@@ -99,28 +155,31 @@ class ReminderScheduler {
       final fireAt = fireDate(due, daysBefore: days);
       if (fireAt == null) continue;
 
-      await notifications.schedule(
+      out.add(ReminderCandidate(
         id: notificationId('maint_soon', record.id, days),
         title: '$type Due Soon',
         body: maintenanceDueSoonBody(label, days),
         when: fireAt,
         payload: 'maintenance:${record.id}:soon:$days',
-      );
+      ));
     }
 
     final overdueAt = fireDate(due, daysBefore: -overdueDaysAfter);
     if (overdueAt != null) {
-      await notifications.schedule(
+      out.add(ReminderCandidate(
         id: notificationId('maint_overdue', record.id, overdueDaysAfter),
         title: '$type Overdue',
         body: maintenanceOverdueBody(label),
         when: overdueAt,
         payload: 'maintenance:${record.id}:overdue',
-      );
+      ));
     }
   }
 
-  Future<void> _scheduleHomeTaskReminders(HomeTask task) async {
+  void _scheduleHomeTaskReminders(
+    HomeTask task,
+    List<ReminderCandidate> out,
+  ) {
     final due = task.nextDueDate;
     final title = task.title.trim().isEmpty ? 'Home Task' : task.title.trim();
 
@@ -128,24 +187,24 @@ class ReminderScheduler {
       final fireAt = fireDate(due, daysBefore: days);
       if (fireAt == null) continue;
 
-      await notifications.schedule(
+      out.add(ReminderCandidate(
         id: notificationId('task_soon', task.id, days),
         title: 'Home Task Due Soon',
         body: homeTaskDueSoonBody(title, days),
         when: fireAt,
         payload: 'task:${task.id}:soon:$days',
-      );
+      ));
     }
 
     final overdueAt = fireDate(due, daysBefore: -overdueDaysAfter);
     if (overdueAt != null) {
-      await notifications.schedule(
+      out.add(ReminderCandidate(
         id: notificationId('task_overdue', task.id, overdueDaysAfter),
         title: 'Home Task Overdue',
         body: homeTaskOverdueBody(title),
         when: overdueAt,
         payload: 'task:${task.id}:overdue',
-      );
+      ));
     }
   }
 
