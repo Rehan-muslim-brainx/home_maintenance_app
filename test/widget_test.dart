@@ -31,7 +31,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(NavigationBar), findsOneWidget);
-    expect(find.text('My Home'), findsOneWidget);
     expect(
       find.text(
         'Know what your home needs before it becomes an expensive problem.',
@@ -39,10 +38,9 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Stored on this device'), findsOneWidget);
-    expect(find.text('Home Health'), findsOneWidget);
-    // The full card (with recommendations) moved to its own screen; the
-    // dashboard hero shows the one-line summary instead.
-    expect(find.text('Nothing needs attention right now.'), findsOneWidget);
+    // Fresh storage (no assets, no tasks) shows the new-user hero.
+    expect(find.text("Let's set up your home"), findsOneWidget);
+    expect(find.text('Start home setup'), findsOneWidget);
 
     await tester.tap(find.text('Assets').last);
     await tester.pumpAndSettle();
